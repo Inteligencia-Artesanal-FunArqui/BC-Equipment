@@ -167,7 +167,6 @@ public class RentalEquipmentController : ControllerBase
     {
         try
         {
-            Console.WriteLine($"[RentalEquipment] Getting equipment by ID: {equipmentId}");
 
             var query = new GetRentalEquipmentByIdQuery(equipmentId);
             var equipment = await _equipmentQueryService.Handle(query);
@@ -245,7 +244,6 @@ public class RentalEquipmentController : ControllerBase
                 return StatusCode(StatusCodes.Status403Forbidden,
                     new { message = "Only owners can rent equipment" });
 
-            Console.WriteLine($"[RentalRequest] Owner {ownerId} requesting rental for equipment {resource.EquipmentId}, months: {resource.Months}");
 
             // Verify equipment is available for rent
             var query = new GetRentalEquipmentByIdQuery(resource.EquipmentId);
@@ -260,7 +258,6 @@ public class RentalEquipmentController : ControllerBase
 
             // Calculate total cost
             var totalAmount = equipment.RentalInfo.MonthlyFee * resource.Months;
-            Console.WriteLine($"[RentalRequest] Total amount: {totalAmount} ({resource.Months} months × ${equipment.RentalInfo.MonthlyFee})");
 
             // Create Stripe Checkout Session
             // Redirect URLs must belong to Payments:AllowedRedirectOrigins (default: local dev origin only)
@@ -311,7 +308,6 @@ public class RentalEquipmentController : ControllerBase
                 IdempotencyKey = RentalCheckoutKey.For(resource.EquipmentId, ownerId, resource.Months)
             });
 
-            Console.WriteLine($"[RentalRequest] Stripe checkout session created: {session.Id}");
 
             return Ok(new
             {

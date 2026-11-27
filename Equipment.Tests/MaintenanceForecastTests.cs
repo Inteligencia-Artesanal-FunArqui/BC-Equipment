@@ -79,3 +79,48 @@ public class MaintenanceForecastTests
         Assert.Equal("ok", r.Status);
     }
 }
+
+public class MaintenanceReminderTests
+{
+    private static MaintenanceForecastResult R(string source, string status, int? days, string? level = null) =>
+        new(1, "Freezer A", source, status, null, days, null, level, null, [], null, null, false, null, null);
+
+    [Theory]
+    [InlineData("analytics", "ok", null, "low")]
+    [InlineData("analytics", "unknown", null, null)]
+    [InlineData("fallback_rule", "ok", 40, null)]
+    public void No_reminder_when_not_due(string source, string status, int? days, string? level) =>
+        Assert.Null(MaintenanceForecastService.ReminderFor(R(source, status, days, level)));
+
+    [Fact]
+    public void Critical_model_risk_sends_urgent_reminder()
+    {
+        var m = MaintenanceForecastService.ReminderFor(R("analytics", "overdue", 7, "critical"));
+        Assert.NotNull(m);
+        Assert.Contains("urgent", m!.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Freezer A", m.Message);
+    }
+
+    [Fact]
+    public void Moderate_model_risk_mentions_the_window()
+    {
+        var m = MaintenanceForecastService.ReminderFor(R("analytics", "due_soon", 12, "moderate"));
+        Assert.Contains("12 days", m!.Message);
+    }
+
+    [Theory]
+    [InlineData(0, "overdue")]
+    [InlineData(-5, "overdue")]
+    public void Fallback_rule_keeps_overdue_message(int days, string status)
+    {
+        var m = MaintenanceForecastService.ReminderFor(R("fallback_rule", status, days));
+        Assert.Contains("overdue", m!.Message);
+    }
+
+    [Fact]
+    public void Fallback_rule_due_soon_mentions_days()
+    {
+        var m = MaintenanceForecastService.ReminderFor(R("fallback_rule", "due_soon", 5));
+        Assert.Contains("due in 5 days", m!.Message);
+    }
+}

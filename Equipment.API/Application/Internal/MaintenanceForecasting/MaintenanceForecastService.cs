@@ -36,6 +36,22 @@ public class MaintenanceForecastService(IAnalyticsContextFacade analytics, TimeP
             f.RecommendedAction, f.Model, false, null, null);
     }
 
+    public record MaintenanceReminder(string Title, string Message);
+
+    /// <summary>Decides whether the owner should be notified for a forecast, and with which text. Null = nothing to send.</summary>
+    public static MaintenanceReminder? ReminderFor(MaintenanceForecastResult r)
+    {
+        const string title = "Maintenance Reminder";
+        if (r.Status is not ("overdue" or "due_soon")) return null;
+        if (r.Source == "analytics")
+            return r.RiskLevel == "critical"
+                ? new(title, $"Maintenance urgently needed for {r.EquipmentName} (risk: critical)")
+                : new(title, $"Maintenance recommended within {r.DaysUntilMaintenance} days for {r.EquipmentName}");
+        return r.DaysUntilMaintenance is null or <= 0
+            ? new(title, $"Maintenance overdue for {r.EquipmentName}")
+            : new(title, $"Maintenance due in {r.DaysUntilMaintenance} days for {r.EquipmentName}");
+    }
+
     private static MaintenanceForecastResult Fallback(int id, string name, DateTimeOffset install, DateTimeOffset now)
     {
         var due = install.AddDays(FallbackIntervalDays);
