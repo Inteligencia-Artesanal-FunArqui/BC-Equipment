@@ -8,6 +8,7 @@ using OsitoPolar.EquipmentService.Shared.Domain.Model;
 using OsitoPolar.EquipmentService.Shared.Interfaces.ACL;
 using Stripe.Checkout;
 using Stripe;
+using OsitoPolar.EquipmentService.Shared.Infrastructure.Payments;
 
 namespace OsitoPolar.EquipmentService.Interfaces.REST;
 
@@ -220,8 +221,14 @@ public class RentalEquipmentController : ControllerBase
             Console.WriteLine($"[RentalRequest] Total amount: {totalAmount} ({resource.Months} months × ${equipment.RentalInfo.MonthlyFee})");
 
             // Create Stripe Checkout Session
-            var successUrl = resource.SuccessUrl ?? "http://localhost:5173/rental/success";
-            var cancelUrl = resource.CancelUrl ?? "http://localhost:5173/rental/cancel";
+            // Redirect URLs must belong to Payments:AllowedRedirectOrigins (default: local dev origin only)
+            var origins = _configuration.GetSection("Payments:AllowedRedirectOrigins").Get<string[]>()
+                          ?? new[] { _configuration["Payments:AllowedRedirectOrigins"] ?? "http://localhost:5173" };
+            var redirects = new RedirectUrlPolicy(origins);
+            var successUrl = resource.SuccessUrl ?? (redirects.DefaultOrigin != null ? $"{redirects.DefaultOrigin}/rental/success" : null);
+            var cancelUrl = resource.CancelUrl ?? (redirects.DefaultOrigin != null ? $"{redirects.DefaultOrigin}/rental/cancel" : null);
+            if (!redirects.IsAllowed(successUrl) || !redirects.IsAllowed(cancelUrl))
+                return BadRequest(new { message = "Redirect URL is not allowed" });
 
             var options = new SessionCreateOptions
             {
@@ -257,7 +264,10 @@ public class RentalEquipmentController : ControllerBase
             };
 
             var service = new SessionService();
-            var session = await service.CreateAsync(options);
+            var session = await service.CreateAsync(options, new RequestOptions
+            {
+                IdempotencyKey = RentalCheckoutKey.For(resource.EquipmentId, ownerId, resource.Months)
+            });
 
             Console.WriteLine($"[RentalRequest] Stripe checkout session created: {session.Id}");
 
@@ -279,7 +289,7 @@ public class RentalEquipmentController : ControllerBase
         catch (Exception ex)
         {
             Console.WriteLine($"[RentalRequest] Error: {ex.Message}");
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new { message = "Failed to create rental checkout" });
         }
     }
 }

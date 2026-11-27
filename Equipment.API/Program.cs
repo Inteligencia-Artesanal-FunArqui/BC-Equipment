@@ -47,6 +47,7 @@ builder.Services.AddDbContext<EquipmentDbContext>(options =>
 builder.Services.AddScoped<DbContext>(provider => provider.GetRequiredService<EquipmentDbContext>());
 
 // Dependency Injection - Repositories
+OsitoPolar.EquipmentService.Shared.Infrastructure.Idempotency.IdempotencyExtensions.AddIdempotency(builder.Services);
 builder.Services.AddScoped<IEquipmentRepository, EquipmentRepository>();
 builder.Services.AddScoped<OsitoPolar.EquipmentService.Shared.Domain.Repositories.IUnitOfWork, OsitoPolar.EquipmentService.Shared.Infrastructure.Persistence.EFC.Repositories.UnitOfWork>();
 
@@ -165,6 +166,10 @@ app.UseCors("AllowAllPolicy");
 
 // JWT Authorization Middleware - validates tokens and sets HttpContext.Items["User"]
 app.UseRequestAuthorization();
+
+// Optional Idempotency-Key on POST (after auth so the caller is known)
+OsitoPolar.EquipmentService.Shared.Infrastructure.Idempotency.IdempotencyExtensions.UseIdempotency(app,
+    ctx => (ctx.Items["User"] as OsitoPolar.EquipmentService.Shared.Domain.Model.User)?.Id ?? 0);
 
 app.UseAuthorization();
 
