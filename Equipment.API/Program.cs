@@ -1,3 +1,6 @@
+using OsitoPolar.Shared.Caching;
+using OsitoPolar.Shared.Resilience;
+using OsitoPolar.Shared.Health;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 using OsitoPolar.EquipmentService.Domain.Repositories;
@@ -80,7 +83,7 @@ builder.Services.AddHttpClient<OsitoPolar.EquipmentService.Shared.Interfaces.ACL
     client.BaseAddress = new Uri(profilesUrl);
     client.Timeout = TimeSpan.FromSeconds(30);
     client.DefaultRequestHeaders.Add("User-Agent", "Equipment-Service/1.0");
-}).AddHttpMessageHandler<ServiceTokenHandler>();
+}).AddOsitoResilience().AddHttpMessageHandler<ServiceTokenHandler>();
 
 // 3. NotificationsHttpFacade - For Equipment Service to call Notifications Service
 builder.Services.AddHttpClient<OsitoPolar.EquipmentService.Shared.Interfaces.ACL.INotificationContextFacade, OsitoPolar.EquipmentService.Application.ACL.Services.NotificationsHttpFacade>(client =>
@@ -91,7 +94,7 @@ builder.Services.AddHttpClient<OsitoPolar.EquipmentService.Shared.Interfaces.ACL
     client.BaseAddress = new Uri(notificationsUrl);
     client.Timeout = TimeSpan.FromSeconds(30);
     client.DefaultRequestHeaders.Add("User-Agent", "Equipment-Service/1.0");
-}).AddHttpMessageHandler<ServiceTokenHandler>();
+}).AddOsitoResilience().AddHttpMessageHandler<ServiceTokenHandler>();
 
 // 4. AnalyticsHttpFacade - maintenance forecast (ML risk model) from Analytics Service
 builder.Services.AddHttpClient<OsitoPolar.EquipmentService.Shared.Interfaces.ACL.IAnalyticsContextFacade, OsitoPolar.EquipmentService.Application.ACL.Services.AnalyticsHttpFacade>(client =>
@@ -99,7 +102,7 @@ builder.Services.AddHttpClient<OsitoPolar.EquipmentService.Shared.Interfaces.ACL
     client.BaseAddress = new Uri(builder.Configuration["ServiceUrls:AnalyticsService"] ?? "http://localhost:5008");
     client.Timeout = TimeSpan.FromSeconds(10);
     client.DefaultRequestHeaders.Add("User-Agent", "Equipment-Service/1.0");
-}).AddHttpMessageHandler<ServiceTokenHandler>();
+}).AddOsitoResilience().AddHttpMessageHandler<ServiceTokenHandler>();
 builder.Services.AddScoped<OsitoPolar.EquipmentService.Application.Internal.MaintenanceForecasting.MaintenanceForecastService>();
 
 // ===========================
@@ -152,6 +155,10 @@ builder.Services.AddSwaggerGen(options =>
     options.EnableAnnotations();
 });
 
+builder.Services.AddOsitoHealth().AddDbContextReadyCheck<EquipmentDbContext>();
+
+builder.Services.AddLookupCache();
+
 var app = builder.Build();
 
 // Verify database connection on startup
@@ -190,6 +197,7 @@ OsitoPolar.EquipmentService.Shared.Infrastructure.Idempotency.IdempotencyExtensi
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapOsitoHealth();
 
 Console.WriteLine("🚀 Equipment Service running on port 5003");
 

@@ -1,3 +1,4 @@
+using OsitoPolar.Shared.Caching;
 using System.Net.Http.Json;
 using OsitoPolar.EquipmentService.Shared.Interfaces.ACL;
 
@@ -9,16 +10,21 @@ namespace OsitoPolar.EquipmentService.Application.ACL.Services;
 /// </summary>
 public class ProfilesHttpFacade : IProfilesContextFacade
 {
+    private readonly LookupCache? _lookups;
     private readonly HttpClient _httpClient;
     private readonly ILogger<ProfilesHttpFacade> _logger;
 
-    public ProfilesHttpFacade(HttpClient httpClient, ILogger<ProfilesHttpFacade> logger)
+    public ProfilesHttpFacade(HttpClient httpClient, ILogger<ProfilesHttpFacade> logger, LookupCache? lookups = null)
     {
+        _lookups = lookups;
         _httpClient = httpClient;
         _logger = logger;
     }
 
-    public async Task<bool> IsUserAnOwner(int userId)
+    public Task<bool> IsUserAnOwner(int userId) =>
+        LookupCache.Cached(_lookups, $"ProfilesHttpFacade:IsUserAnOwner:{userId}", () => IsUserAnOwnerCore(userId));
+
+    private async Task<bool> IsUserAnOwnerCore(int userId)
     {
         try
         {
@@ -43,7 +49,10 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         }
     }
 
-    public async Task<int> FetchOwnerIdByUserId(int userId)
+    public Task<int> FetchOwnerIdByUserId(int userId) =>
+        LookupCache.Cached(_lookups, $"ProfilesHttpFacade:FetchOwnerIdByUserId:{userId}", () => FetchOwnerIdByUserIdCore(userId));
+
+    private async Task<int> FetchOwnerIdByUserIdCore(int userId)
     {
         try
         {
@@ -76,7 +85,10 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         }
     }
 
-    public async Task<bool> IsUserAProvider(int userId)
+    public Task<bool> IsUserAProvider(int userId) =>
+        LookupCache.Cached(_lookups, $"ProfilesHttpFacade:IsUserAProvider:{userId}", () => IsUserAProviderCore(userId));
+
+    private async Task<bool> IsUserAProviderCore(int userId)
     {
         try
         {
@@ -101,7 +113,10 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         }
     }
 
-    public async Task<int> FetchProviderIdByUserId(int userId)
+    public Task<int> FetchProviderIdByUserId(int userId) =>
+        LookupCache.Cached(_lookups, $"ProfilesHttpFacade:FetchProviderIdByUserId:{userId}", () => FetchProviderIdByUserIdCore(userId));
+
+    private async Task<int> FetchProviderIdByUserIdCore(int userId)
     {
         try
         {
@@ -207,7 +222,10 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         }
     }
 
-    public async Task<bool> OwnerExists(int ownerId)
+    public Task<bool> OwnerExists(int ownerId) =>
+        LookupCache.Cached(_lookups, $"ProfilesHttpFacade:OwnerExists:{ownerId}", () => OwnerExistsCore(ownerId));
+
+    private async Task<bool> OwnerExistsCore(int ownerId)
     {
         try
         {
@@ -226,7 +244,10 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         }
     }
 
-    public async Task<bool> ProviderExists(int providerId)
+    public Task<bool> ProviderExists(int providerId) =>
+        LookupCache.Cached(_lookups, $"ProfilesHttpFacade:ProviderExists:{providerId}", () => ProviderExistsCore(providerId));
+
+    private async Task<bool> ProviderExistsCore(int providerId)
     {
         try
         {
