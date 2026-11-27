@@ -59,6 +59,7 @@ builder.Services.Configure<TokenSettings>(builder.Configuration.GetSection("Toke
 if (string.IsNullOrWhiteSpace(builder.Configuration["TokenSettings:Secret"]))
     throw new InvalidOperationException("TokenSettings__Secret is not configured (set it via environment).");
 builder.Services.AddScoped<ITokenService, TokenService>();
+builder.Services.AddTransient<ServiceTokenHandler>();
 
 // ✅ FASE 2: HTTP Facades for Microservices Communication
 
@@ -74,7 +75,7 @@ builder.Services.AddHttpClient<OsitoPolar.EquipmentService.Shared.Interfaces.ACL
     client.BaseAddress = new Uri(profilesUrl);
     client.Timeout = TimeSpan.FromSeconds(30);
     client.DefaultRequestHeaders.Add("User-Agent", "Equipment-Service/1.0");
-});
+}).AddHttpMessageHandler<ServiceTokenHandler>();
 
 // 3. NotificationsHttpFacade - For Equipment Service to call Notifications Service
 builder.Services.AddHttpClient<OsitoPolar.EquipmentService.Shared.Interfaces.ACL.INotificationContextFacade, OsitoPolar.EquipmentService.Application.ACL.Services.NotificationsHttpFacade>(client =>
@@ -85,7 +86,7 @@ builder.Services.AddHttpClient<OsitoPolar.EquipmentService.Shared.Interfaces.ACL
     client.BaseAddress = new Uri(notificationsUrl);
     client.Timeout = TimeSpan.FromSeconds(30);
     client.DefaultRequestHeaders.Add("User-Agent", "Equipment-Service/1.0");
-});
+}).AddHttpMessageHandler<ServiceTokenHandler>();
 
 // ===========================
 // MassTransit + RabbitMQ Configuration
