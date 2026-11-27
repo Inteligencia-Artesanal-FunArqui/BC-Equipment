@@ -2,6 +2,7 @@ using System.Net.Mime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Swashbuckle.AspNetCore.Annotations;
+using OsitoPolar.EquipmentService.Shared.Contracts;
 using OsitoPolar.EquipmentService.Domain.Model.Queries;
 using OsitoPolar.EquipmentService.Domain.Services;
 using OsitoPolar.EquipmentService.Shared.Domain.Model;
@@ -56,58 +57,99 @@ public class RentalEquipmentController : ControllerBase
     [SwaggerResponse(StatusCodes.Status400BadRequest, "Invalid request parameters")]
     public async Task<IActionResult> GetAvailableRentalEquipment(
         [FromQuery] string? type = null,
-        [FromQuery] decimal? maxPrice = null)
+        [FromQuery] decimal? maxPrice = null,
+        [FromQuery] bool? isAvailable = null,
+        [FromQuery] string? q = null,
+        [FromQuery] int? page = null,
+        [FromQuery] int? pageSize = null)
     {
-        try
-        {
-            Console.WriteLine($"[RentalEquipment] Getting rental equipment - type: {type}, maxPrice: {maxPrice}");
+        // the frontend sends snake_case types (cold_room); the query compares enum names
+        if (!string.IsNullOrWhiteSpace(type))
+            type = Enum.GetNames<Domain.Model.ValueObjects.EEquipmentType>().FirstOrDefault(n => SnakeCase.Key(n) == SnakeCase.Key(type)) ?? type;
+        var equipments = await _equipmentQueryService.Handle(new GetAvailableRentalEquipmentQuery(type, maxPrice));
+        var items = equipments.Select(ToCatalogItem).ToList();
+        if (isAvailable == true) items = items.Where(i => i.isAvailable).ToList();
+        if (!string.IsNullOrWhiteSpace(q))
+            items = items.Where(i => $"{i.name} {i.model}".Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        return this.PagedOk(items, page, pageSize);
+    }
 
-            // Query available rental equipment
-            var query = new GetAvailableRentalEquipmentQuery(type, maxPrice);
-            var equipments = await _equipmentQueryService.Handle(query);
+    /// <summary>Catalog row in the frontend vocabulary (monthlyPrice, technicalSpecs, stock...) plus the original fields.</summary>
+    internal static CatalogItem ToCatalogItem(Domain.Model.Aggregates.Equipment e)
+    {
+        var monthly = e.RentalInfo?.MonthlyFee ?? 0;
+        return new CatalogItem(
+            id: e.Id, name: e.Name, type: SnakeCase.Of(e.Type.ToString()), model: e.Model, manufacturer: e.Manufacturer,
+            serialNumber: e.SerialNumber, monthlyFee: monthly, monthlyPrice: monthly, currency: "$",
+            availableFrom: e.RentalInfo?.StartDate, availableUntil: e.RentalInfo?.EndDate, providerId: e.RentalInfo?.ProviderId ?? 0,
+            location: new { name = e.Location.Name, address = e.Location.Address, latitude = e.Location.Coordinates.Latitude, longitude = e.Location.Coordinates.Longitude },
+            technicalDetails: e.TechnicalDetails, technicalSpecs: e.TechnicalDetails, description: e.TechnicalDetails, notes: e.Notes,
+            // available = nobody holds it yet (no rental dates). One physical unit per row.
+            isAvailable: e.RentalInfo?.StartDate == null && e.RentalInfo?.EndDate == null, stock: 1, minimumRentalPeriod: 1,
+            features: Array.Empty<string>(), imageUrl: (string?)null, currentTemperature: e.CurrentTemperature);
+    }
 
-            // Transform to API response
-            var response = equipments.Select(e => new
+    /// <summary>Server-side pricing tiers for one catalog item (frontend: /rentalPricing?rentalEquipmentId=).</summary>
+    [AllowAnonymous]
+    [HttpGet("{equipmentId:int}/pricing")]
+    [SwaggerOperation(Summary = "Get rental pricing tiers", OperationId = "GetRentalPricing")]
+    public async Task<IActionResult> GetRentalPricing(int equipmentId)
+    {
+        var equipment = await _equipmentQueryService.Handle(new GetRentalEquipmentByIdQuery(equipmentId));
+        if (equipment?.RentalInfo == null)
+            return new ObjectResult(new ProblemDetails { Status = 404, Title = "Not found", Detail = "Rental equipment not found." }) { StatusCode = 404 };
+        return Ok(PricingFor(equipment));
+    }
+
+    /// <summary>Same data as an array, matching the json-server shape the frontend calls today.</summary>
+    [AllowAnonymous]
+    [HttpGet("pricing")]
+    [SwaggerOperation(Summary = "Get rental pricing by query", OperationId = "GetRentalPricingByQuery")]
+    public async Task<IActionResult> GetRentalPricingByQuery([FromQuery] int rentalEquipmentId)
+    {
+        var equipment = await _equipmentQueryService.Handle(new GetRentalEquipmentByIdQuery(rentalEquipmentId));
+        return Ok(equipment?.RentalInfo == null ? Array.Empty<object>() : new[] { PricingFor(equipment) });
+    }
+
+    // Volume discounts are a product rule kept here, not in the client: the checkout recomputes the amount server-side.
+    private static object PricingFor(Domain.Model.Aggregates.Equipment e) => new
+    {
+        id = e.Id,
+        rentalEquipmentId = e.Id,
+        baseMonthlyPrice = e.RentalInfo!.MonthlyFee,
+        currency = "$",
+        discounts = new[] { new { months = 3, percentage = 5 }, new { months = 6, percentage = 10 }, new { months = 12, percentage = 15 } },
+        setupFee = 0,
+        deliveryFee = 0,
+        insuranceMonthlyFee = 0
+    };
+
+    /// <summary>Equipment the caller (an owner) took on rent: the closest thing to "my rental requests".</summary>
+    [HttpGet("requests/mine")]
+    [SwaggerOperation(Summary = "My rented equipment", OperationId = "GetMyRentalRequests")]
+    public async Task<IActionResult> GetMyRentalRequests()
+    {
+        var user = (User?)HttpContext.Items["User"];
+        if (user == null) return Unauthorized(new ProblemDetails { Status = 401, Title = "Unauthorized" });
+        var ownerId = await _profilesFacade.FetchOwnerIdByUserId(user.Id);
+        if (ownerId == 0)
+            return StatusCode(StatusCodes.Status403Forbidden, new ProblemDetails { Status = 403, Title = "Forbidden", Detail = "Only owners have rental requests." });
+
+        var mine = (await _equipmentQueryService.Handle(new GetEquipmentsByOwnerIdQuery(ownerId)))
+            .Where(e => e.RentalInfo != null && e.OwnerType == "Owner")
+            .Select(e => new
             {
                 id = e.Id,
-                name = e.Name,
-                type = e.Type.ToString(),
-                model = e.Model,
-                manufacturer = e.Manufacturer,
-                serialNumber = e.SerialNumber,
-                monthlyFee = e.RentalInfo?.MonthlyFee ?? 0,
-                availableFrom = e.RentalInfo?.StartDate,
-                availableUntil = e.RentalInfo?.EndDate,
-                providerId = e.RentalInfo?.ProviderId ?? 0,
-                location = new
-                {
-                    name = e.Location.Name,
-                    address = e.Location.Address,
-                    latitude = e.Location.Coordinates.Latitude,
-                    longitude = e.Location.Coordinates.Longitude
-                },
-                technicalDetails = e.TechnicalDetails,
-                notes = e.Notes,
-                description = e.TechnicalDetails, // Frontend might expect 'description'
-                // Equipment is available if it has NO rental dates (hasn't been rented yet)
-                isAvailable = e.RentalInfo?.StartDate == null && e.RentalInfo?.EndDate == null,
-                currentTemperature = e.CurrentTemperature
-            });
-
-            var responseList = response.ToList();
-            Console.WriteLine($"[RentalEquipment] Returning {responseList.Count} equipment items");
-            if (responseList.Any())
-            {
-                Console.WriteLine($"[RentalEquipment] First equipment ID: {responseList.First().id}");
-                Console.WriteLine($"[RentalEquipment] All IDs: {string.Join(", ", responseList.Select(e => e.id))}");
-            }
-            return Ok(responseList);
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[RentalEquipment] Error: {ex.Message}");
-            return BadRequest(new { message = ex.Message });
-        }
+                rentalEquipmentId = e.Id,
+                userId = user.Id,
+                status = "active",
+                equipmentName = e.Name,
+                totalMonthlyPrice = e.RentalInfo!.MonthlyFee,
+                startDate = e.RentalInfo.StartDate,
+                endDate = e.RentalInfo.EndDate,
+                providerId = e.RentalInfo.ProviderId
+            }).ToList();
+        return Ok(mine);
     }
 
     /// <summary>
@@ -304,3 +346,9 @@ public record CreateRentalRequestResource
     public string? SuccessUrl { get; init; }
     public string? CancelUrl { get; init; }
 }
+
+/// <summary>Catalog row; named fields keep the JSON property names explicit.</summary>
+internal record CatalogItem(int id, string name, string type, string model, string manufacturer, string serialNumber,
+    decimal monthlyFee, decimal monthlyPrice, string currency, DateTimeOffset? availableFrom, DateTimeOffset? availableUntil,
+    int providerId, object location, string technicalDetails, string technicalSpecs, string description, string notes,
+    bool isAvailable, int stock, int minimumRentalPeriod, string[] features, string? imageUrl, decimal currentTemperature);

@@ -2,6 +2,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Swashbuckle.AspNetCore.Annotations;
+using OsitoPolar.EquipmentService.Shared.Contracts;
+using OsitoPolar.EquipmentService.Shared.Infrastructure.Pipeline.Middleware;
 using OsitoPolar.EquipmentService.Domain.Model.Commands;
 using OsitoPolar.EquipmentService.Domain.Model.Queries;
 using OsitoPolar.EquipmentService.Domain.Services;
@@ -106,25 +108,41 @@ public class EquipmentsController : ControllerBase
     [SwaggerResponse(StatusCodes.Status200OK, "Equipments retrieved successfully")]
     [SwaggerResponse(StatusCodes.Status401Unauthorized, "User not authenticated")]
     [SwaggerResponse(StatusCodes.Status403Forbidden, "User is not an owner or provider")]
-    public async Task<IActionResult> GetAllEquipments()
+    public async Task<IActionResult> GetAllEquipments([FromQuery] int? page = null, [FromQuery] int? pageSize = null)
     {
-        try
+        // Get authenticated user profile (Owner or Provider)
+        var (error, profileId, userType) = await GetAuthenticatedUserProfile();
+        if (error != null) return error;
+
+        var equipments = await _equipmentQueryService.Handle(new GetEquipmentsByOwnerIdQuery(profileId!.Value));
+        var resources = equipments.Select(EquipmentResourceFromEntityAssembler.ToResourceFromEntity).ToList();
+        return this.PagedOk(resources, page, pageSize);
+    }
+
+    /// <summary>
+    /// Equipment of one owner/provider profile. Self (same profile id) or admin/service only.
+    /// </summary>
+    [HttpGet("owners/{ownerId:int}")]
+    [SwaggerOperation(
+        Summary = "Get Equipments by Owner",
+        Description = "Returns the equipment of a profile; callers may only ask for their own profile unless admin/service.",
+        OperationId = "GetEquipmentsByOwner")]
+    public async Task<IActionResult> GetEquipmentsByOwner(int ownerId, [FromQuery] int? page = null, [FromQuery] int? pageSize = null)
+    {
+        var caller = HttpContext.GetCaller();
+        if (caller == null) return Unauthorized(new ProblemDetails { Status = 401, Title = "Unauthorized" });
+        if (!caller.IsPrivileged())
         {
-            // Get authenticated user profile (Owner or Provider)
-            var (error, profileId, userType) = await GetAuthenticatedUserProfile();
+            var (error, profileId, _) = await GetAuthenticatedUserProfile();
             if (error != null) return error;
-
-            // Get equipment for this user
-            var query = new GetEquipmentsByOwnerIdQuery(profileId!.Value);
-            var equipments = await _equipmentQueryService.Handle(query);
-            var resources = equipments.Select(EquipmentResourceFromEntityAssembler.ToResourceFromEntity);
-
-            return Ok(resources);
+            if (profileId != ownerId)
+                return StatusCode(StatusCodes.Status403Forbidden,
+                    new ProblemDetails { Status = 403, Title = "Forbidden", Detail = "You can only list your own equipment." });
         }
-        catch (Exception ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+
+        var equipments = await _equipmentQueryService.Handle(new GetEquipmentsByOwnerIdQuery(ownerId));
+        var resources = equipments.Select(EquipmentResourceFromEntityAssembler.ToResourceFromEntity).ToList();
+        return this.PagedOk(resources, page, pageSize);
     }
 
     /// <summary>
@@ -142,9 +160,15 @@ public class EquipmentsController : ControllerBase
     [SwaggerResponse(StatusCodes.Status403Forbidden, "Equipment does not belong to the authenticated user")]
     public async Task<ActionResult<EquipmentResource>> GetEquipmentById(int equipmentId)
     {
-        // Get authenticated user profile (Owner or Provider)
-        var (error, profileId, userType) = await GetAuthenticatedUserProfile();
-        if (error != null) return error;
+        // Internal callers (service tokens) and admins may read any equipment; everyone else needs a profile
+        var privileged = HttpContext.GetCaller()?.IsPrivileged() == true;
+        int? profileId = null;
+        if (!privileged)
+        {
+            var (error, id, userType) = await GetAuthenticatedUserProfile();
+            if (error != null) return error;
+            profileId = id;
+        }
 
         var getEquipmentByIdQuery = new GetEquipmentByIdQuery(equipmentId);
         var equipment = await _equipmentQueryService.Handle(getEquipmentByIdQuery);
@@ -153,7 +177,7 @@ public class EquipmentsController : ControllerBase
             return NotFound($"Equipment with ID {equipmentId} not found");
 
         // Check if equipment belongs to the authenticated user
-        if (equipment.OwnerId != profileId!.Value)
+        if (!privileged && equipment.OwnerId != profileId!.Value)
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "You don't have permission to view this equipment" });
 
@@ -388,7 +412,7 @@ public class EquipmentsController : ControllerBase
         Summary = "Create Equipment Reading",
         Description = "Records a new reading (temperature, energy) for equipment. Moved from Analytics to Equipment Management per professor's requirements.",
         OperationId = "CreateEquipmentReading")]
-    [SwaggerResponse(StatusCodes.Status201Created, "Reading created successfully")]
+    [SwaggerResponse(StatusCodes.Status202Accepted, "Reading accepted (ingestion is forwarded in B4)")]
     [SwaggerResponse(StatusCodes.Status404NotFound, "Equipment not found")]
     [SwaggerResponse(StatusCodes.Status403Forbidden, "Equipment does not belong to the authenticated owner")]
     [SwaggerResponse(StatusCodes.Status400BadRequest, "Invalid reading data")]
@@ -412,31 +436,18 @@ public class EquipmentsController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "You don't have permission to create readings for this equipment" });
 
-        try
+        // Readings are not persisted here yet: ingestion (and its event) is forwarded in B4.
+        // 202 states exactly that instead of pretending a reading was stored.
+        return Accepted(new
         {
-            // Create the reading response
-            var reading = new {
-                id = new Random().Next(1000, 9999), // In real implementation, this would come from your command
-                equipmentId = equipmentId,
-                type = resource.Type,
-                value = resource.Value,
-                unit = resource.Unit,
-                timestamp = resource.Timestamp ?? DateTimeOffset.UtcNow,
-                status = resource.Status,
-                notes = resource.Notes
-            };
-
-            // Here you would typically:
-            // 1. Create appropriate command (RecordTemperatureReadingCommand or RecordEnergyReadingCommand)
-            // 2. Send to Analytics bounded context via command bus or direct service call
-            // 3. Return the created reading
-
-            return CreatedAtAction(nameof(GetEquipmentById), new { equipmentId }, reading);
-        }
-        catch (Exception ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+            status = "accepted",
+            persisted = false,
+            equipmentId,
+            type = resource.Type,
+            value = resource.Value,
+            unit = resource.Unit,
+            timestamp = resource.Timestamp ?? DateTimeOffset.UtcNow
+        });
     }
 
     /// <summary>
