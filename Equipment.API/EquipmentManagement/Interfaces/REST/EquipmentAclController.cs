@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OsitoPolar.EquipmentService.Shared.Infrastructure.Pipeline.Middleware;
+using OsitoPolar.EquipmentService.Shared.Infrastructure.Tokens.JWT.Services;
 using Swashbuckle.AspNetCore.Annotations;
 using OsitoPolar.EquipmentService.Interfaces.ACL;
 
@@ -9,7 +11,7 @@ namespace OsitoPolar.EquipmentService.Interfaces.REST;
 /// ACL Controller for Equipment Service
 /// Provides endpoints for inter-service communication (Analytics, WorkOrders, etc.)
 /// </summary>
-[AllowAnonymous] // Inter-service communication - no auth required
+[RequireRoles(Roles.Service, Roles.Admin)] // internal service-to-service only
 [ApiController]
 [Route("api/v1/equipment/acl")]
 [SwaggerTag("ACL Endpoints - Inter-service Communication")]

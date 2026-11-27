@@ -1,6 +1,8 @@
 using System.Net.Mime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OsitoPolar.EquipmentService.Shared.Infrastructure.Pipeline.Middleware;
+using OsitoPolar.EquipmentService.Shared.Infrastructure.Tokens.JWT.Services;
 using Swashbuckle.AspNetCore.Annotations;
 using OsitoPolar.EquipmentService.Domain.Repositories;
 using OsitoPolar.EquipmentService.Shared.Interfaces.ACL;
@@ -14,7 +16,6 @@ namespace OsitoPolar.EquipmentService.Interfaces.REST.Controllers;
 /// PHASE 2: Using [AllowAnonymous] for inter-service communication
 /// Authentication will be handled by API Gateway in Phase 3
 /// </remarks>
-[AllowAnonymous]
 [ApiController]
 [Route("api/v1/maintenance-notifications")]
 [Produces(MediaTypeNames.Application.Json)]
@@ -51,6 +52,7 @@ public class MaintenanceNotificationsController : ControllerBase
     /// - By a scheduled job/cron
     /// - By a frontend scheduler
     /// </remarks>
+    [RequireRoles(Roles.Service, Roles.Admin)]
     [HttpPost("check-and-notify")]
     [SwaggerOperation(
         Summary = "Check Equipment Maintenance and Send Reminders",
@@ -144,7 +146,7 @@ public class MaintenanceNotificationsController : ControllerBase
             return StatusCode(StatusCodes.Status500InternalServerError, new
             {
                 success = false,
-                message = $"Error during maintenance check: {ex.Message}"
+                message = "Error during maintenance check"
             });
         }
     }

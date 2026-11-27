@@ -16,10 +16,8 @@ namespace OsitoPolar.EquipmentService.Interfaces.REST;
 /// RESTful API Controller for Equipment Management
 /// </summary>
 /// <remarks>
-/// PHASE 2: Using [AllowAnonymous] for inter-service communication
-/// Authentication will be handled by API Gateway in Phase 3
+/// Protected by RequestAuthorizationMiddleware (bearer token required)
 /// </remarks>
-[AllowAnonymous]
 [ApiController]
 [Route("api/v1/[controller]")]  // Will become /api/v1/equipments due to KebabCaseRouteNamingConvention
 [Produces(MediaTypeNames.Application.Json)]

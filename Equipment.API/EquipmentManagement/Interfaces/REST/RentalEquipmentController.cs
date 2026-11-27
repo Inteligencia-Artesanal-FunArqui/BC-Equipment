@@ -19,7 +19,6 @@ namespace OsitoPolar.EquipmentService.Interfaces.REST;
 /// PHASE 2: Using [AllowAnonymous] for inter-service communication
 /// Authentication will be handled by API Gateway in Phase 3
 /// </remarks>
-[AllowAnonymous]
 [ApiController]
 [Route("api/v1/rental-equipment")]
 [Produces(MediaTypeNames.Application.Json)]
@@ -46,6 +45,7 @@ public class RentalEquipmentController : ControllerBase
     /// <summary>
     /// Get all equipment available for rent in the marketplace
     /// </summary>
+    [AllowAnonymous]
     [HttpGet]
     [SwaggerOperation(
         Summary = "Get Available Rental Equipment",
@@ -112,6 +112,7 @@ public class RentalEquipmentController : ControllerBase
     /// <summary>
     /// Get rental equipment by ID
     /// </summary>
+    [AllowAnonymous]
     [HttpGet("{equipmentId:int}")]
     [SwaggerOperation(
         Summary = "Get Rental Equipment by ID",
@@ -178,7 +179,6 @@ public class RentalEquipmentController : ControllerBase
     /// <summary>
     /// Create rental request and Stripe checkout session (Owners only)
     /// </summary>
-    [Authorize]
     [HttpPost("request")]
     [SwaggerOperation(
         Summary = "Request Equipment Rental",
