@@ -60,7 +60,13 @@ public class EquipmentCommandService(
         var equipment = await equipmentRepository.FindByIdAsync(command.EquipmentId);
         if (equipment is null) return null;
 
-        equipment.RecordCurrentTemperature(command.Temperature);
+        if (command.ObservedAt is { } observedAt)
+        {
+            // Older or repeated samples are history, not the current value.
+            if (!equipment.ApplyObservedTemperature(command.Temperature, DateTime.SpecifyKind(observedAt, DateTimeKind.Utc)))
+                return equipment;
+        }
+        else equipment.RecordCurrentTemperature(command.Temperature);
         equipmentRepository.Update(equipment);
         await unitOfWork.CompleteAsync();
 

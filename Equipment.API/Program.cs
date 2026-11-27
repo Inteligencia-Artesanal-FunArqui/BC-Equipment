@@ -110,6 +110,10 @@ builder.Services.AddScoped<OsitoPolar.EquipmentService.Application.Internal.Main
 // ===========================
 builder.Services.AddMassTransit(x =>
 {
+    // One queue per service+consumer ("equipment-<Message>") so same-named consumers in other services never share it.
+    x.SetEndpointNameFormatter(new DefaultEndpointNameFormatter("equipment-", includeNamespace: false));
+    x.AddConsumer<OsitoPolar.EquipmentService.Application.Internal.ReadingServices.EquipmentTemperatureObservedConsumer>();
+
     // Configure RabbitMQ
     x.UsingRabbitMq((context, cfg) =>
     {

@@ -52,6 +52,10 @@ namespace OsitoPolar.EquipmentService.Migrations
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("is_powered_on");
 
+                    b.Property<DateTime?>("LastReadingAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("last_reading_at");
+
                     b.Property<string>("Manufacturer")
                         .IsRequired()
                         .HasMaxLength(100)

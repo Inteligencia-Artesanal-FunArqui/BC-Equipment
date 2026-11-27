@@ -45,7 +45,7 @@ public class EquipmentReadingRecorder(IEquipmentCommandService commands, IReadin
         }, ct);
 
         if (m == "temperature" && now - ts <= FreshWindow)
-            await commands.Handle(new RecordCurrentTemperatureCommand(equipmentId, (decimal)value));
+            await commands.Handle(new RecordCurrentTemperatureCommand(equipmentId, (decimal)value, ts.UtcDateTime));
     }
 
     private static void Validate(string metric, double value, DateTimeOffset ts, DateTimeOffset now)
