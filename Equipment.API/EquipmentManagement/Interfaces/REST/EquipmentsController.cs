@@ -1,7 +1,8 @@
-﻿using System.Net.Mime;
+using System.Net.Mime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Swashbuckle.AspNetCore.Annotations;
+using OsitoPolar.EquipmentService.Application.Internal.ReadingServices;
 using OsitoPolar.EquipmentService.Shared.Contracts;
 using OsitoPolar.EquipmentService.Shared.Infrastructure.Pipeline.Middleware;
 using OsitoPolar.EquipmentService.Domain.Model.Commands;
@@ -29,12 +30,15 @@ public class EquipmentsController : ControllerBase
     private readonly IEquipmentCommandService _equipmentCommandService;
     private readonly IEquipmentQueryService _equipmentQueryService;
     private readonly IProfilesContextFacade _profilesFacade;
+    private readonly EquipmentReadingRecorder _readingRecorder;
 
     public EquipmentsController(
         IEquipmentCommandService equipmentCommandService,
         IEquipmentQueryService equipmentQueryService,
-        IProfilesContextFacade profilesFacade)
+        IProfilesContextFacade profilesFacade,
+        EquipmentReadingRecorder readingRecorder)
     {
+        _readingRecorder = readingRecorder;
         _equipmentCommandService = equipmentCommandService;
         _equipmentQueryService = equipmentQueryService;
         _profilesFacade = profilesFacade;
@@ -412,7 +416,7 @@ public class EquipmentsController : ControllerBase
         Summary = "Create Equipment Reading",
         Description = "Records a new reading (temperature, energy) for equipment. Moved from Analytics to Equipment Management per professor's requirements.",
         OperationId = "CreateEquipmentReading")]
-    [SwaggerResponse(StatusCodes.Status202Accepted, "Reading accepted (ingestion is forwarded in B4)")]
+    [SwaggerResponse(StatusCodes.Status202Accepted, "Reading accepted and forwarded to Analytics")]
     [SwaggerResponse(StatusCodes.Status404NotFound, "Equipment not found")]
     [SwaggerResponse(StatusCodes.Status403Forbidden, "Equipment does not belong to the authenticated owner")]
     [SwaggerResponse(StatusCodes.Status400BadRequest, "Invalid reading data")]
@@ -436,18 +440,12 @@ public class EquipmentsController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "You don't have permission to create readings for this equipment" });
 
-        // Readings are not persisted here yet: ingestion (and its event) is forwarded in B4.
-        // 202 states exactly that instead of pretending a reading was stored.
-        return Accepted(new
-        {
-            status = "accepted",
-            persisted = false,
-            equipmentId,
-            type = resource.Type,
-            value = resource.Value,
-            unit = resource.Unit,
-            timestamp = resource.Timestamp ?? DateTimeOffset.UtcNow
-        });
+        // Equipment stores no time series: the reading goes to Analytics through the event bus.
+        // Invalid readings throw ArgumentException (400 ProblemDetails); bus failures surface as 5xx so the device retries.
+        await _readingRecorder.RecordAsync(equipmentId, resource.Type, (double)resource.Value, resource.Unit,
+            resource.Timestamp, resource.Status, HttpContext.RequestAborted);
+
+        return Accepted(new { accepted = true });
     }
 
     /// <summary>

@@ -61,8 +61,11 @@ public class ContractTests
         return c;
     }
 
+    private static readonly FakePublisher Bus = new();
+
     private static EquipmentsController Eq(Query q, Profiles p, int id, string role) =>
-        As(new EquipmentsController(null!, q, p), id, role);
+        As(new EquipmentsController(null!, q, p,
+            new OsitoPolar.EquipmentService.Application.Internal.ReadingServices.EquipmentReadingRecorder(new FakeCommands(), Bus, TimeProvider.System)), id, role);
 
     private static (Query, Profiles) World()
     {
@@ -131,8 +134,10 @@ public class ContractTests
         var r = await Eq(q, p, 100, "owner").CreateEquipmentReading(1, new CreateEquipmentReadingResource { Type = "temperature", Value = -17m, Unit = "celsius" });
         var accepted = Assert.IsType<AcceptedResult>(r);
         var json = JsonSerializer.Serialize(accepted.Value);
-        Assert.Contains("accepted", json);
+        Assert.Contains("\"accepted\":true", json);
+        Assert.DoesNotContain("persisted", json);
         Assert.DoesNotContain("\"id\"", json.ToLower());
+        Assert.Contains(Bus.Sent, e => e.EquipmentId == 1);
     }
 
     // ---- rental adapters ----

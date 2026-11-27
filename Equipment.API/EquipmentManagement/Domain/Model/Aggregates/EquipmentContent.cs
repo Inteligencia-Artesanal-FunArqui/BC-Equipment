@@ -1,4 +1,4 @@
-﻿using OsitoPolar.EquipmentService.Domain.Model.Commands;
+using OsitoPolar.EquipmentService.Domain.Model.Commands;
 using OsitoPolar.EquipmentService.Domain.Model.ValueObjects;
 
 namespace OsitoPolar.EquipmentService.Domain.Model.Aggregates;
@@ -11,6 +11,12 @@ public partial class Equipment
             throw new InvalidOperationException("Cannot update temperature when equipment is powered off");
 
         SetTemperature = newTemperature;
+    }
+
+    /// <summary>Stores the measured temperature (the set point is untouched).</summary>
+    public void RecordCurrentTemperature(decimal measured)
+    {
+        CurrentTemperature = measured;
     }
 
     public void UpdatePowerState(bool isPoweredOn)

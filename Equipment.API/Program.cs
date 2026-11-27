@@ -54,6 +54,10 @@ builder.Services.AddScoped<OsitoPolar.EquipmentService.Shared.Domain.Repositorie
 // Dependency Injection - Services
 builder.Services.AddScoped<IEquipmentCommandService, EquipmentCommandService>();
 builder.Services.AddScoped<IEquipmentQueryService, EquipmentQueryService>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<OsitoPolar.EquipmentService.Application.Internal.ReadingServices.IReadingsPublisher,
+    OsitoPolar.EquipmentService.Application.Internal.ReadingServices.MassTransitReadingsPublisher>();
+builder.Services.AddScoped<OsitoPolar.EquipmentService.Application.Internal.ReadingServices.EquipmentReadingRecorder>();
 
 // JWT Token Configuration - Must use same secret as IAM Service
 builder.Services.Configure<TokenSettings>(builder.Configuration.GetSection("TokenSettings"));

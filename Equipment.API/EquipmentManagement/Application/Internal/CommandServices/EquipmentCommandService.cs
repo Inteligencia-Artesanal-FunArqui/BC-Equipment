@@ -1,4 +1,4 @@
-﻿using OsitoPolar.EquipmentService.Domain.Model.Aggregates;
+using OsitoPolar.EquipmentService.Domain.Model.Aggregates;
 using OsitoPolar.EquipmentService.Domain.Model.Commands;
 using OsitoPolar.EquipmentService.Domain.Repositories;
 using OsitoPolar.EquipmentService.Domain.Services;
@@ -52,6 +52,18 @@ public class EquipmentCommandService(
         equipment.Handle(command);
         await unitOfWork.CompleteAsync();
         
+        return equipment;
+    }
+
+    public async Task<Equipment?> Handle(RecordCurrentTemperatureCommand command)
+    {
+        var equipment = await equipmentRepository.FindByIdAsync(command.EquipmentId);
+        if (equipment is null) return null;
+
+        equipment.RecordCurrentTemperature(command.Temperature);
+        equipmentRepository.Update(equipment);
+        await unitOfWork.CompleteAsync();
+
         return equipment;
     }
 
