@@ -122,7 +122,9 @@ Console.WriteLine("✅ MassTransit + RabbitMQ configured for Equipment Service")
 builder.Services.AddControllers(options =>
 {
     options.Conventions.Add(new KebabCaseRouteNamingConvention());
-});
+})
+    .AddJsonOptions(o => OsitoPolar.EquipmentService.Shared.Contracts.ApiJson.Configure(o.JsonSerializerOptions));
+OsitoPolar.EquipmentService.Shared.Contracts.ApiContractExtensions.AddApiContract(builder.Services);
 
 // Swagger/OpenAPI
 builder.Services.AddEndpointsApiExplorer();
@@ -162,6 +164,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+OsitoPolar.EquipmentService.Shared.Contracts.ApiContractExtensions.UseApiExceptionHandler(app);
 app.UseCors("AllowAllPolicy");
 
 // JWT Authorization Middleware - validates tokens and sets HttpContext.Items["User"]
