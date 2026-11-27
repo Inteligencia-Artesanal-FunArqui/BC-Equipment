@@ -6,6 +6,7 @@ using OsitoPolar.EquipmentService.Shared.Infrastructure.Tokens.JWT.Services;
 using Swashbuckle.AspNetCore.Annotations;
 using OsitoPolar.EquipmentService.Domain.Repositories;
 using OsitoPolar.EquipmentService.Shared.Interfaces.ACL;
+using OsitoPolar.EquipmentService.Application.Internal.MaintenanceForecasting;
 
 namespace OsitoPolar.EquipmentService.Interfaces.REST.Controllers;
 
@@ -25,6 +26,7 @@ public class MaintenanceNotificationsController : ControllerBase
     private readonly IEquipmentRepository _equipmentRepository;
     private readonly INotificationContextFacade _notificationFacade;
     private readonly ILogger<MaintenanceNotificationsController> _logger;
+    private readonly MaintenanceForecastService _forecast;
 
     // Default maintenance interval in days (can be customized per equipment type later)
     private const int DEFAULT_MAINTENANCE_INTERVAL_DAYS = 90; // 3 months
@@ -33,8 +35,10 @@ public class MaintenanceNotificationsController : ControllerBase
     public MaintenanceNotificationsController(
         IEquipmentRepository equipmentRepository,
         INotificationContextFacade notificationFacade,
-        ILogger<MaintenanceNotificationsController> logger)
+        ILogger<MaintenanceNotificationsController> logger,
+        MaintenanceForecastService forecast)
     {
+        _forecast = forecast;
         _equipmentRepository = equipmentRepository;
         _notificationFacade = notificationFacade;
         _logger = logger;
@@ -157,7 +161,7 @@ public class MaintenanceNotificationsController : ControllerBase
     [HttpGet("forecast/{equipmentId:int}")]
     [SwaggerOperation(
         Summary = "Get Maintenance Forecast for Equipment",
-        Description = "Returns maintenance forecast information for a specific equipment",
+        Description = "Maintenance risk from the Analytics ML model (falls back to installation date + 90 days only when Analytics is unavailable; see the source field)",
         OperationId = "GetMaintenanceForecast")]
     [SwaggerResponse(StatusCodes.Status200OK, "Forecast retrieved")]
     [SwaggerResponse(StatusCodes.Status404NotFound, "Equipment not found")]
@@ -169,25 +173,9 @@ public class MaintenanceNotificationsController : ControllerBase
             if (equipment == null)
                 return NotFound(new { message = "Equipment not found" });
 
-            // Calculate maintenance dates
-            var lastMaintenanceDate = equipment.InstallationDate.DateTime;
-            var nextMaintenanceDue = lastMaintenanceDate.AddDays(DEFAULT_MAINTENANCE_INTERVAL_DAYS);
-            var daysUntilMaintenance = (int)(nextMaintenanceDue - DateTime.UtcNow).TotalDays;
-
-            var status = daysUntilMaintenance < 0 ? "overdue" :
-                         daysUntilMaintenance <= REMINDER_THRESHOLD_DAYS ? "due_soon" : "ok";
-
-            return Ok(new
-            {
-                equipmentId = equipment.Id,
-                equipmentName = equipment.Name,
-                lastMaintenanceDate,
-                nextMaintenanceDue,
-                daysUntilMaintenance,
-                status,
-                maintenanceIntervalDays = DEFAULT_MAINTENANCE_INTERVAL_DAYS,
-                reminderThresholdDays = REMINDER_THRESHOLD_DAYS
-            });
+            // Prediction comes from Analytics (ML risk model); legacy installation+90d rule only if Analytics is unreachable.
+            var result = await _forecast.BuildAsync(equipment.Id, equipment.Name, equipment.InstallationDate, HttpContext.RequestAborted);
+            return Ok(result);
         }
         catch (Exception ex)
         {

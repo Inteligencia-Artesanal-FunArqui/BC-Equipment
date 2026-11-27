@@ -93,6 +93,15 @@ builder.Services.AddHttpClient<OsitoPolar.EquipmentService.Shared.Interfaces.ACL
     client.DefaultRequestHeaders.Add("User-Agent", "Equipment-Service/1.0");
 }).AddHttpMessageHandler<ServiceTokenHandler>();
 
+// 4. AnalyticsHttpFacade - maintenance forecast (ML risk model) from Analytics Service
+builder.Services.AddHttpClient<OsitoPolar.EquipmentService.Shared.Interfaces.ACL.IAnalyticsContextFacade, OsitoPolar.EquipmentService.Application.ACL.Services.AnalyticsHttpFacade>(client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["ServiceUrls:AnalyticsService"] ?? "http://localhost:5008");
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.DefaultRequestHeaders.Add("User-Agent", "Equipment-Service/1.0");
+}).AddHttpMessageHandler<ServiceTokenHandler>();
+builder.Services.AddScoped<OsitoPolar.EquipmentService.Application.Internal.MaintenanceForecasting.MaintenanceForecastService>();
+
 // ===========================
 // MassTransit + RabbitMQ Configuration
 // ===========================
