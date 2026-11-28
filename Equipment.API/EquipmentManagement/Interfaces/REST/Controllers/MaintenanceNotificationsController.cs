@@ -1,9 +1,12 @@
 using System.Net.Mime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OsitoPolar.EquipmentService.Shared.Infrastructure.Pipeline.Middleware;
+using OsitoPolar.EquipmentService.Shared.Infrastructure.Tokens.JWT.Services;
 using Swashbuckle.AspNetCore.Annotations;
 using OsitoPolar.EquipmentService.Domain.Repositories;
 using OsitoPolar.EquipmentService.Shared.Interfaces.ACL;
+using OsitoPolar.EquipmentService.Application.Internal.MaintenanceForecasting;
 
 namespace OsitoPolar.EquipmentService.Interfaces.REST.Controllers;
 
@@ -14,7 +17,6 @@ namespace OsitoPolar.EquipmentService.Interfaces.REST.Controllers;
 /// PHASE 2: Using [AllowAnonymous] for inter-service communication
 /// Authentication will be handled by API Gateway in Phase 3
 /// </remarks>
-[AllowAnonymous]
 [ApiController]
 [Route("api/v1/maintenance-notifications")]
 [Produces(MediaTypeNames.Application.Json)]
@@ -24,16 +26,15 @@ public class MaintenanceNotificationsController : ControllerBase
     private readonly IEquipmentRepository _equipmentRepository;
     private readonly INotificationContextFacade _notificationFacade;
     private readonly ILogger<MaintenanceNotificationsController> _logger;
-
-    // Default maintenance interval in days (can be customized per equipment type later)
-    private const int DEFAULT_MAINTENANCE_INTERVAL_DAYS = 90; // 3 months
-    private const int REMINDER_THRESHOLD_DAYS = 7; // Send reminder 7 days before maintenance due
+    private readonly MaintenanceForecastService _forecast;
 
     public MaintenanceNotificationsController(
         IEquipmentRepository equipmentRepository,
         INotificationContextFacade notificationFacade,
-        ILogger<MaintenanceNotificationsController> logger)
+        ILogger<MaintenanceNotificationsController> logger,
+        MaintenanceForecastService forecast)
     {
+        _forecast = forecast;
         _equipmentRepository = equipmentRepository;
         _notificationFacade = notificationFacade;
         _logger = logger;
@@ -51,6 +52,7 @@ public class MaintenanceNotificationsController : ControllerBase
     /// - By a scheduled job/cron
     /// - By a frontend scheduler
     /// </remarks>
+    [RequireRoles(Roles.Service, Roles.Admin)]
     [HttpPost("check-and-notify")]
     [SwaggerOperation(
         Summary = "Check Equipment Maintenance and Send Reminders",
@@ -79,50 +81,16 @@ public class MaintenanceNotificationsController : ControllerBase
             {
                 equipmentChecked++;
 
-                // Calculate last maintenance date (use installation date as fallback)
-                var lastMaintenanceDate = equipment.InstallationDate.DateTime;
+                // Analytics ML risk (rule fallback inside Analytics; installation+90d only if Analytics is unreachable)
+                var forecast = await _forecast.BuildAsync(equipment.Id, equipment.Name, equipment.InstallationDate, HttpContext.RequestAborted);
+                var reminder = MaintenanceForecastService.ReminderFor(forecast);
+                _logger.LogDebug("Equipment {EquipmentId} ({Name}): source {Source}, status {Status}", equipment.Id, equipment.Name, forecast.Source, forecast.Status);
+                if (reminder is null) continue;
 
-                // Calculate next maintenance due date
-                var nextMaintenanceDue = lastMaintenanceDate.AddDays(DEFAULT_MAINTENANCE_INTERVAL_DAYS);
-
-                // Calculate days until maintenance
-                var daysUntilMaintenance = (int)(nextMaintenanceDue - DateTime.UtcNow).TotalDays;
-
-                _logger.LogDebug("Equipment {EquipmentId} ({Name}): Last maintenance {LastDate}, Next due {NextDate}, Days until: {Days}",
-                    equipment.Id, equipment.Name, lastMaintenanceDate, nextMaintenanceDue, daysUntilMaintenance);
-
-                // Send notification if maintenance is due within threshold
-                if (daysUntilMaintenance <= REMINDER_THRESHOLD_DAYS && daysUntilMaintenance >= 0)
-                {
-                    var message = daysUntilMaintenance == 0
-                        ? $"Maintenance overdue for {equipment.Name}"
-                        : $"Maintenance due in {daysUntilMaintenance} days for {equipment.Name}";
-                    await _notificationFacade.CreateInAppNotification(
-                        equipment.OwnerId,
-                        "⚠️ Maintenance Reminder",
-                        message);
-
-                    notificationsSent++;
-
-                    _logger.LogInformation(
-                        "Sent maintenance reminder for equipment {EquipmentId} ({Name}) to owner {OwnerId}. Due in {Days} days",
-                        equipment.Id, equipment.Name, equipment.OwnerId, daysUntilMaintenance);
-                }
-                else if (daysUntilMaintenance < 0)
-                {
-                    _logger.LogWarning(
-                        "Equipment {EquipmentId} ({Name}) is OVERDUE for maintenance by {Days} days",
-                        equipment.Id, equipment.Name, Math.Abs(daysUntilMaintenance));
-
-                    // Send urgent notification for overdue maintenance
-                    var message = $"Maintenance overdue for {equipment.Name}";
-                    await _notificationFacade.CreateInAppNotification(
-                        equipment.OwnerId,
-                        "⚠️ Maintenance Reminder",
-                        message);
-
-                    notificationsSent++;
-                }
+                await _notificationFacade.CreateInAppNotification(equipment.OwnerId, reminder.Title, reminder.Message);
+                notificationsSent++;
+                _logger.LogInformation("Sent maintenance reminder for equipment {EquipmentId} to owner {OwnerId} (source {Source}, status {Status})",
+                    equipment.Id, equipment.OwnerId, forecast.Source, forecast.Status);
             }
 
             _logger.LogInformation(
@@ -144,7 +112,7 @@ public class MaintenanceNotificationsController : ControllerBase
             return StatusCode(StatusCodes.Status500InternalServerError, new
             {
                 success = false,
-                message = $"Error during maintenance check: {ex.Message}"
+                message = "Error during maintenance check"
             });
         }
     }
@@ -155,7 +123,7 @@ public class MaintenanceNotificationsController : ControllerBase
     [HttpGet("forecast/{equipmentId:int}")]
     [SwaggerOperation(
         Summary = "Get Maintenance Forecast for Equipment",
-        Description = "Returns maintenance forecast information for a specific equipment",
+        Description = "Maintenance risk from the Analytics ML model (falls back to installation date + 90 days only when Analytics is unavailable; see the source field)",
         OperationId = "GetMaintenanceForecast")]
     [SwaggerResponse(StatusCodes.Status200OK, "Forecast retrieved")]
     [SwaggerResponse(StatusCodes.Status404NotFound, "Equipment not found")]
@@ -167,30 +135,14 @@ public class MaintenanceNotificationsController : ControllerBase
             if (equipment == null)
                 return NotFound(new { message = "Equipment not found" });
 
-            // Calculate maintenance dates
-            var lastMaintenanceDate = equipment.InstallationDate.DateTime;
-            var nextMaintenanceDue = lastMaintenanceDate.AddDays(DEFAULT_MAINTENANCE_INTERVAL_DAYS);
-            var daysUntilMaintenance = (int)(nextMaintenanceDue - DateTime.UtcNow).TotalDays;
-
-            var status = daysUntilMaintenance < 0 ? "overdue" :
-                         daysUntilMaintenance <= REMINDER_THRESHOLD_DAYS ? "due_soon" : "ok";
-
-            return Ok(new
-            {
-                equipmentId = equipment.Id,
-                equipmentName = equipment.Name,
-                lastMaintenanceDate,
-                nextMaintenanceDue,
-                daysUntilMaintenance,
-                status,
-                maintenanceIntervalDays = DEFAULT_MAINTENANCE_INTERVAL_DAYS,
-                reminderThresholdDays = REMINDER_THRESHOLD_DAYS
-            });
+            // Prediction comes from Analytics (ML risk model); legacy installation+90d rule only if Analytics is unreachable.
+            var result = await _forecast.BuildAsync(equipment.Id, equipment.Name, equipment.InstallationDate, HttpContext.RequestAborted);
+            return Ok(result);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error getting maintenance forecast for equipment {EquipmentId}", equipmentId);
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new { message = "The request could not be completed." });
         }
     }
 }

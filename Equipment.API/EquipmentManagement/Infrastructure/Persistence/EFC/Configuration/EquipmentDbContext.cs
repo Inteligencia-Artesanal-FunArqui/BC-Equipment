@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OsitoPolar.EquipmentService.Shared.Infrastructure.Idempotency;
 using EntityFrameworkCore.CreatedUpdatedDate.Extensions;
 using OsitoPolar.EquipmentService.Infrastructure.Persistence.EFC.Configuration.Extensions;
 using OsitoPolar.EquipmentService.Shared.Infrastructure.Persistence.EFC.Configuration.Extensions;
@@ -23,6 +24,7 @@ public class EquipmentDbContext(DbContextOptions<EquipmentDbContext> options) : 
 
         // Apply Equipment Management context configuration
         builder.ApplyEquipmentConfiguration();
+        builder.ApplyIdempotencyConfiguration();
 
         // Apply snake_case naming convention
         builder.UseSnakeCaseNamingConvention();

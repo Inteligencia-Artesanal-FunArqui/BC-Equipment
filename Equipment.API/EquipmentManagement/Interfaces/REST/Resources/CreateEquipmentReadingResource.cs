@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace OsitoPolar.EquipmentService.Interfaces.REST.Resources;
 
@@ -9,8 +9,8 @@ namespace OsitoPolar.EquipmentService.Interfaces.REST.Resources;
 public class CreateEquipmentReadingResource
 {
     [Required]
-    [RegularExpression("^(temperature|energy)$", 
-        ErrorMessage = "Type must be temperature or energy")]
+    [RegularExpression("^(temperature|energy|door_open|defrost)$", 
+        ErrorMessage = "Type must be temperature, energy, door_open or defrost")]
     public string Type { get; set; } = string.Empty;
 
     [Required]
