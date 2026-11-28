@@ -1,4 +1,4 @@
-﻿using OsitoPolar.EquipmentService.Domain.Model.Aggregates;
+using OsitoPolar.EquipmentService.Domain.Model.Aggregates;
 using OsitoPolar.EquipmentService.Domain.Model.Commands;
 
 namespace OsitoPolar.EquipmentService.Domain.Services;
@@ -10,6 +10,7 @@ public interface IEquipmentCommandService
 {
     Task<Equipment?> Handle(CreateEquipmentCommand command);
     Task<Equipment?> Handle(UpdateEquipmentTemperatureCommand command);
+    Task<Equipment?> Handle(RecordCurrentTemperatureCommand command);
     Task<Equipment?> Handle(UpdateEquipmentPowerStateCommand command);
     Task<Equipment?> Handle(UpdateEquipmentLocationCommand command);
     Task<bool> Handle(DeleteEquipmentCommand command);

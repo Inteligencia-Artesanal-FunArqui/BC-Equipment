@@ -1,4 +1,4 @@
-﻿using OsitoPolar.EquipmentService.Domain.Model.Aggregates;
+using OsitoPolar.EquipmentService.Domain.Model.Aggregates;
 using OsitoPolar.EquipmentService.Domain.Model.Commands;
 using OsitoPolar.EquipmentService.Domain.Repositories;
 using OsitoPolar.EquipmentService.Domain.Services;
@@ -31,6 +31,16 @@ public class EquipmentCommandService(
         await equipmentRepository.AddAsync(equipment);
         await unitOfWork.CompleteAsync();
 
+        // Auto-publish for rent if created by a Provider (available immediately, no date restrictions)
+        if (command.OwnerType == "Provider")
+        {
+            // Default monthly fee based on equipment cost (10% of cost, min $100)
+            var defaultMonthlyFee = Math.Max(100m, command.Cost * 0.10m);
+            equipment.PublishForRent(defaultMonthlyFee, command.OwnerId);
+            equipmentRepository.Update(equipment);
+            await unitOfWork.CompleteAsync();
+        }
+
         return equipment;
     }
 
@@ -42,6 +52,24 @@ public class EquipmentCommandService(
         equipment.Handle(command);
         await unitOfWork.CompleteAsync();
         
+        return equipment;
+    }
+
+    public async Task<Equipment?> Handle(RecordCurrentTemperatureCommand command)
+    {
+        var equipment = await equipmentRepository.FindByIdAsync(command.EquipmentId);
+        if (equipment is null) return null;
+
+        if (command.ObservedAt is { } observedAt)
+        {
+            // Older or repeated samples are history, not the current value.
+            if (!equipment.ApplyObservedTemperature(command.Temperature, DateTime.SpecifyKind(observedAt, DateTimeKind.Utc)))
+                return equipment;
+        }
+        else equipment.RecordCurrentTemperature(command.Temperature);
+        equipmentRepository.Update(equipment);
+        await unitOfWork.CompleteAsync();
+
         return equipment;
     }
 

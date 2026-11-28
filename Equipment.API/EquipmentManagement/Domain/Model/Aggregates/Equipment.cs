@@ -23,6 +23,8 @@ public partial class Equipment
     public bool IsPoweredOn { get; private set; }
     public DateTimeOffset InstallationDate { get; private set; }
     public decimal CurrentTemperature { get; private set; }
+    /// <summary>UTC timestamp of the telemetry sample behind CurrentTemperature.</summary>
+    public DateTime? LastReadingAt { get; private set; }
     public decimal SetTemperature { get; private set; }
     public decimal OptimalTemperatureMin { get; private set; }
     public decimal OptimalTemperatureMax { get; private set; }

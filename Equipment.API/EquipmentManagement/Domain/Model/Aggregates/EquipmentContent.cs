@@ -1,4 +1,4 @@
-﻿using OsitoPolar.EquipmentService.Domain.Model.Commands;
+using OsitoPolar.EquipmentService.Domain.Model.Commands;
 using OsitoPolar.EquipmentService.Domain.Model.ValueObjects;
 
 namespace OsitoPolar.EquipmentService.Domain.Model.Aggregates;
@@ -11,6 +11,24 @@ public partial class Equipment
             throw new InvalidOperationException("Cannot update temperature when equipment is powered off");
 
         SetTemperature = newTemperature;
+    }
+
+    /// <summary>Stores the measured temperature (the set point is untouched).</summary>
+    public void RecordCurrentTemperature(decimal measured)
+    {
+        CurrentTemperature = measured;
+    }
+
+    /// <summary>
+    /// Applies a telemetry sample only when it is newer than the last applied one (idempotent, order-safe).
+    /// Returns false when the sample was ignored.
+    /// </summary>
+    public bool ApplyObservedTemperature(decimal measured, DateTime observedAtUtc)
+    {
+        if (LastReadingAt is { } last && observedAtUtc <= last) return false;
+        CurrentTemperature = measured;
+        LastReadingAt = observedAtUtc;
+        return true;
     }
 
     public void UpdatePowerState(bool isPoweredOn)
@@ -96,7 +114,25 @@ public partial class Equipment
     // ========== RENTAL EQUIPMENT METHODS ==========
 
     /// <summary>
-    /// Provider publishes equipment for rent in the marketplace
+    /// Provider publishes equipment for rent in the marketplace (without specific dates - available immediately)
+    /// </summary>
+    public void PublishForRent(decimal monthlyFee, int providerId)
+    {
+        if (OwnerType != "Provider")
+            throw new InvalidOperationException("Only providers can publish equipment for rent");
+
+        if (RentalInfo != null && RentalInfo.IsActive())
+            throw new InvalidOperationException("Equipment is currently rented and cannot be published");
+
+        if (monthlyFee <= 0)
+            throw new ArgumentException("Monthly fee must be positive");
+
+        // Use constructor without dates - equipment is available for rent immediately
+        RentalInfo = new Entities.RentalInfo(monthlyFee, providerId);
+    }
+
+    /// <summary>
+    /// Provider publishes equipment for rent in the marketplace with specific availability period
     /// </summary>
     public void PublishForRent(DateTimeOffset startDate, DateTimeOffset endDate, decimal monthlyFee, int providerId)
     {
