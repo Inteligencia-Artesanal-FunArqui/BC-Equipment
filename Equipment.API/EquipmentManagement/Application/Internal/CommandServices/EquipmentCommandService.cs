@@ -1,4 +1,4 @@
-using OsitoPolar.EquipmentService.Domain.Model.Aggregates;
+﻿using OsitoPolar.EquipmentService.Domain.Model.Aggregates;
 using OsitoPolar.EquipmentService.Domain.Model.Commands;
 using OsitoPolar.EquipmentService.Domain.Repositories;
 using OsitoPolar.EquipmentService.Domain.Services;
@@ -48,6 +48,11 @@ public class EquipmentCommandService(
     {
         var equipment = await equipmentRepository.FindByIdAsync(command.EquipmentId);
         if (equipment is null) return null;
+
+        if (string.IsNullOrWhiteSpace(command.SerialNumber))
+            throw new ArgumentException("Serial number is required.");
+        if (string.IsNullOrWhiteSpace(command.Code))
+            throw new ArgumentException("Equipment code is required.");
 
         if (!string.Equals(equipment.SerialNumber, command.SerialNumber, StringComparison.Ordinal) &&
             await equipmentRepository.ExistsBySerialNumberAsync(command.SerialNumber))

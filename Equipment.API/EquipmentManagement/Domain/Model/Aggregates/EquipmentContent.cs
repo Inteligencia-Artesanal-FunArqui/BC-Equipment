@@ -1,4 +1,4 @@
-using OsitoPolar.EquipmentService.Domain.Model.Commands;
+﻿using OsitoPolar.EquipmentService.Domain.Model.Commands;
 using OsitoPolar.EquipmentService.Domain.Model.ValueObjects;
 
 namespace OsitoPolar.EquipmentService.Domain.Model.Aggregates;
@@ -8,33 +8,72 @@ public partial class Equipment
     public void Handle(UpdateEquipmentCommand command)
     {
         if (command.EquipmentId != Id) return;
-        if (string.IsNullOrWhiteSpace(command.Name))
+
+        var name = (command.Name ?? string.Empty).Trim();
+        if (name.Length == 0)
             throw new ArgumentException("Equipment name is required.");
+        if (name.Length > 100)
+            throw new ArgumentException("Equipment name cannot exceed 100 characters.");
         if (string.IsNullOrWhiteSpace(command.SerialNumber))
             throw new ArgumentException("Serial number is required.");
         if (string.IsNullOrWhiteSpace(command.Code))
             throw new ArgumentException("Equipment code is required.");
+
+        var type = ParseDefined<EEquipmentType>(command.Type, "equipment type");
+        var ownership = ParseDefined<EOwnershipType>(command.OwnershipType, "ownership type");
+
+        if (command.Cost < 0)
+            throw new ArgumentException("Cost cannot be negative.");
+        if (command.SetTemperature is < -50m or > 50m)
+            throw new ArgumentException("The set temperature must be between -50 and 50.");
+        if (command.OptimalTemperatureMin is < -50m or > 50m || command.OptimalTemperatureMax is < -50m or > 50m)
+            throw new ArgumentException("The optimal temperature range must be between -50 and 50.");
         if (command.OptimalTemperatureMin >= command.OptimalTemperatureMax)
             throw new ArgumentException("The optimal minimum temperature must be lower than the maximum.");
+        if (command.LocationLatitude is < -90m or > 90m)
+            throw new ArgumentException("Latitude must be between -90 and 90.");
+        if (command.LocationLongitude is < -180m or > 180m)
+            throw new ArgumentException("Longitude must be between -180 and 180.");
+        if (command.EnergyConsumptionCurrent < 0 || command.EnergyConsumptionAverage < 0)
+            throw new ArgumentException("Energy consumption values cannot be negative.");
 
-        Name = command.Name;
-        Type = Enum.Parse<EEquipmentType>(command.Type, true);
-        Model = command.Model;
-        Manufacturer = command.Manufacturer;
+        if (ownership != OwnershipType && RentalInfo is { } rental && rental.IsActive())
+            throw new InvalidOperationException("Ownership type cannot be changed while the equipment is rented.");
+
+        // A blank unit keeps the stored one (EnergyConsumption requires a non-empty unit).
+        var unit = Clean(command.EnergyConsumptionUnit);
+        if (unit.Length == 0) unit = EnergyConsumption.Unit;
+
+        // CurrentTemperature from the payload is ignored on purpose: telemetry owns it.
+        Name = name;
+        Type = type;
+        Model = Clean(command.Model);
+        Manufacturer = Clean(command.Manufacturer);
         SerialNumber = command.SerialNumber;
         Code = command.Code;
         Cost = command.Cost;
-        TechnicalDetails = command.TechnicalDetails;
-        CurrentTemperature = command.CurrentTemperature;
+        TechnicalDetails = Clean(command.TechnicalDetails);
         SetTemperature = command.SetTemperature;
         OptimalTemperatureMin = command.OptimalTemperatureMin;
         OptimalTemperatureMax = command.OptimalTemperatureMax;
-        Location = new Entities.Location(command.LocationName, command.LocationAddress,
+        Location = new Entities.Location(Clean(command.LocationName), Clean(command.LocationAddress),
             command.LocationLatitude, command.LocationLongitude);
-        EnergyConsumption = new Entities.EnergyConsumption(command.EnergyConsumptionCurrent,
-            command.EnergyConsumptionUnit, command.EnergyConsumptionAverage);
-        OwnershipType = Enum.Parse<EOwnershipType>(command.OwnershipType, true);
-        Notes = command.Notes;
+        EnergyConsumption = new Entities.EnergyConsumption(command.EnergyConsumptionCurrent, unit,
+            command.EnergyConsumptionAverage);
+        OwnershipType = ownership;
+        Notes = Clean(command.Notes);
+    }
+
+    private static string Clean(string? value) => (value ?? string.Empty).Trim();
+
+    private static T ParseDefined<T>(string? value, string label) where T : struct, Enum
+    {
+        // Names only: Enum.TryParse also accepts numeric strings ("1"), which must not map to a member.
+        var text = value?.Trim();
+        if (string.IsNullOrEmpty(text) || char.IsDigit(text[0]) || text[0] is '-' or '+'
+            || !Enum.TryParse<T>(text, true, out var parsed) || !Enum.IsDefined(parsed))
+            throw new ArgumentException($"Invalid {label}: '{value}'.");
+        return parsed;
     }
 
     public void UpdateTemperature(decimal newTemperature)
