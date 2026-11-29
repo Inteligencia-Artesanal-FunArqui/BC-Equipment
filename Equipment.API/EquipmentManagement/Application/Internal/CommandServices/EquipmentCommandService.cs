@@ -44,6 +44,24 @@ public class EquipmentCommandService(
         return equipment;
     }
 
+    public async Task<Equipment?> Handle(UpdateEquipmentCommand command)
+    {
+        var equipment = await equipmentRepository.FindByIdAsync(command.EquipmentId);
+        if (equipment is null) return null;
+
+        if (!string.Equals(equipment.SerialNumber, command.SerialNumber, StringComparison.Ordinal) &&
+            await equipmentRepository.ExistsBySerialNumberAsync(command.SerialNumber))
+            throw new InvalidOperationException($"Equipment with serial number {command.SerialNumber} already exists.");
+        if (!string.Equals(equipment.Code, command.Code, StringComparison.Ordinal) &&
+            await equipmentRepository.ExistsByCodeAsync(command.Code))
+            throw new InvalidOperationException($"Equipment with code {command.Code} already exists.");
+
+        equipment.Handle(command);
+        equipmentRepository.Update(equipment);
+        await unitOfWork.CompleteAsync();
+        return equipment;
+    }
+
     public async Task<Equipment?> Handle(UpdateEquipmentTemperatureCommand command)
     {
         var equipment = await equipmentRepository.FindByIdAsync(command.EquipmentId);

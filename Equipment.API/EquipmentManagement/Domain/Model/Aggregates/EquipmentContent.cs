@@ -5,6 +5,38 @@ namespace OsitoPolar.EquipmentService.Domain.Model.Aggregates;
 
 public partial class Equipment
 {
+    public void Handle(UpdateEquipmentCommand command)
+    {
+        if (command.EquipmentId != Id) return;
+        if (string.IsNullOrWhiteSpace(command.Name))
+            throw new ArgumentException("Equipment name is required.");
+        if (string.IsNullOrWhiteSpace(command.SerialNumber))
+            throw new ArgumentException("Serial number is required.");
+        if (string.IsNullOrWhiteSpace(command.Code))
+            throw new ArgumentException("Equipment code is required.");
+        if (command.OptimalTemperatureMin >= command.OptimalTemperatureMax)
+            throw new ArgumentException("The optimal minimum temperature must be lower than the maximum.");
+
+        Name = command.Name;
+        Type = Enum.Parse<EEquipmentType>(command.Type, true);
+        Model = command.Model;
+        Manufacturer = command.Manufacturer;
+        SerialNumber = command.SerialNumber;
+        Code = command.Code;
+        Cost = command.Cost;
+        TechnicalDetails = command.TechnicalDetails;
+        CurrentTemperature = command.CurrentTemperature;
+        SetTemperature = command.SetTemperature;
+        OptimalTemperatureMin = command.OptimalTemperatureMin;
+        OptimalTemperatureMax = command.OptimalTemperatureMax;
+        Location = new Entities.Location(command.LocationName, command.LocationAddress,
+            command.LocationLatitude, command.LocationLongitude);
+        EnergyConsumption = new Entities.EnergyConsumption(command.EnergyConsumptionCurrent,
+            command.EnergyConsumptionUnit, command.EnergyConsumptionAverage);
+        OwnershipType = Enum.Parse<EOwnershipType>(command.OwnershipType, true);
+        Notes = command.Notes;
+    }
+
     public void UpdateTemperature(decimal newTemperature)
     {
         if (!IsPoweredOn)
