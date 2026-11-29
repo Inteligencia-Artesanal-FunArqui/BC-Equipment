@@ -9,6 +9,7 @@ namespace OsitoPolar.EquipmentService.Domain.Services;
 public interface IEquipmentCommandService
 {
     Task<Equipment?> Handle(CreateEquipmentCommand command);
+    Task<Equipment?> Handle(UpdateEquipmentCommand command);
     Task<Equipment?> Handle(UpdateEquipmentTemperatureCommand command);
     Task<Equipment?> Handle(RecordCurrentTemperatureCommand command);
     Task<Equipment?> Handle(UpdateEquipmentPowerStateCommand command);

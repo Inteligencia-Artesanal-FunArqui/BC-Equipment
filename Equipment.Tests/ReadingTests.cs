@@ -25,12 +25,27 @@ internal sealed class FakePublisher : IReadingsPublisher
 internal sealed class FakeCommands : IEquipmentCommandService
 {
     public List<RecordCurrentTemperatureCommand> Recorded = new();
+    public List<UpdateEquipmentCommand> Updated = new();
+    public List<UpdateEquipmentTemperatureCommand> TemperatureUpdates = new();
+    public List<DeleteEquipmentCommand> Deleted = new();
+    public EquipmentAggregate? Target;
     public Task<EquipmentAggregate?> Handle(RecordCurrentTemperatureCommand c) { Recorded.Add(c); return Task.FromResult<EquipmentAggregate?>(null); }
     public Task<EquipmentAggregate?> Handle(CreateEquipmentCommand command) => throw new NotImplementedException();
-    public Task<EquipmentAggregate?> Handle(UpdateEquipmentTemperatureCommand command) => throw new NotImplementedException();
+    public Task<EquipmentAggregate?> Handle(UpdateEquipmentCommand command)
+    {
+        Updated.Add(command);
+        Target?.Handle(command);
+        return Task.FromResult(Target);
+    }
+    public Task<EquipmentAggregate?> Handle(UpdateEquipmentTemperatureCommand command)
+    {
+        TemperatureUpdates.Add(command);
+        Target?.Handle(command);
+        return Task.FromResult(Target);
+    }
     public Task<EquipmentAggregate?> Handle(UpdateEquipmentPowerStateCommand command) => throw new NotImplementedException();
     public Task<EquipmentAggregate?> Handle(UpdateEquipmentLocationCommand command) => throw new NotImplementedException();
-    public Task<bool> Handle(DeleteEquipmentCommand command) => throw new NotImplementedException();
+    public Task<bool> Handle(DeleteEquipmentCommand command) { Deleted.Add(command); return Task.FromResult(true); }
     public Task<EquipmentAggregate?> Handle(PublishEquipmentForRentCommand command) => throw new NotImplementedException();
     public Task<EquipmentAggregate?> Handle(UnpublishEquipmentFromRentCommand command) => throw new NotImplementedException();
 }

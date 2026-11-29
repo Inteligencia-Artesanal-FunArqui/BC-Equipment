@@ -34,10 +34,11 @@ public class ContractTests
     private class Profiles : IProfilesContextFacade
     {
         public Dictionary<int, int> Owners = new();
+        public Dictionary<int, int> Providers = new();
         public Task<bool> IsUserAnOwner(int userId) => Task.FromResult(Owners.ContainsKey(userId));
         public Task<int> FetchOwnerIdByUserId(int userId) => Task.FromResult(Owners.GetValueOrDefault(userId));
-        public Task<bool> IsUserAProvider(int userId) => Task.FromResult(false);
-        public Task<int> FetchProviderIdByUserId(int userId) => Task.FromResult(0);
+        public Task<bool> IsUserAProvider(int userId) => Task.FromResult(Providers.ContainsKey(userId));
+        public Task<int> FetchProviderIdByUserId(int userId) => Task.FromResult(Providers.GetValueOrDefault(userId));
         public Task<OwnerDto?> GetOwnerByIdAsync(int ownerId) => Task.FromResult<OwnerDto?>(null);
         public Task<ProviderDto?> GetProviderByIdAsync(int providerId) => Task.FromResult<ProviderDto?>(null);
         public Task<bool> OwnerExists(int ownerId) => Task.FromResult(true);
@@ -63,9 +64,21 @@ public class ContractTests
 
     private static readonly FakePublisher Bus = new();
 
-    private static EquipmentsController Eq(Query q, Profiles p, int id, string role) =>
-        As(new EquipmentsController(null!, q, p,
-            new OsitoPolar.EquipmentService.Application.Internal.ReadingServices.EquipmentReadingRecorder(new FakeCommands(), Bus, TimeProvider.System)), id, role);
+    private static EquipmentsController Eq(Query q, Profiles p, int id, string role, FakeCommands? commands = null)
+    {
+        commands ??= new FakeCommands();
+        return As(new EquipmentsController(commands, q, p,
+            new OsitoPolar.EquipmentService.Application.Internal.ReadingServices.EquipmentReadingRecorder(commands, Bus, TimeProvider.System)), id, role);
+    }
+
+    private static UpdateEquipmentResource UpdateOf(EquipmentAggregate equipment, string name) => new(
+        name, equipment.Type.ToString(), equipment.Model, equipment.Manufacturer, equipment.SerialNumber,
+        equipment.Code, equipment.Cost, equipment.TechnicalDetails, equipment.CurrentTemperature,
+        equipment.SetTemperature, equipment.OptimalTemperatureMin, equipment.OptimalTemperatureMax,
+        equipment.Location.Name, equipment.Location.Address, equipment.Location.Coordinates.Latitude,
+        equipment.Location.Coordinates.Longitude, equipment.EnergyConsumption.Current,
+        equipment.EnergyConsumption.Unit, equipment.EnergyConsumption.Average,
+        equipment.OwnershipType.ToString(), equipment.Notes);
 
     private static (Query, Profiles) World()
     {
@@ -115,6 +128,63 @@ public class ContractTests
         var (q, p) = World();
         var r = await Eq(q, p, 100, "owner").GetEquipmentById(3);
         Assert.Equal(403, Assert.IsType<ObjectResult>(r.Result).StatusCode);
+    }
+
+    [Fact]
+    public async Task Provider_CanUpdateOwnEquipment()
+    {
+        var equipment = Make(4, 20, "Provider");
+        var q = new Query { Items = { equipment } };
+        var profiles = new Profiles { Providers = { [200] = 20 } };
+        var commands = new FakeCommands { Target = equipment };
+
+        var result = await Eq(q, profiles, 200, "provider", commands).UpdateEquipment(4, UpdateOf(equipment, "Updated unit"));
+
+        Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Equal("Updated unit", equipment.Name);
+        Assert.Single(commands.Updated);
+    }
+
+    [Fact]
+    public async Task Provider_CanUpdateOwnEquipmentOperations()
+    {
+        var equipment = Make(4, 20, "Provider");
+        var q = new Query { Items = { equipment } };
+        var profiles = new Profiles { Providers = { [200] = 20 } };
+        var commands = new FakeCommands { Target = equipment };
+
+        var result = await Eq(q, profiles, 200, "provider", commands).UpdateEquipmentOperations(
+            4, new EquipmentOperationParametersResource { Temperature = -17m });
+
+        Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Equal(-17m, equipment.SetTemperature);
+        Assert.Single(commands.TemperatureUpdates);
+    }
+
+    [Fact]
+    public async Task Provider_CanDeleteOwnEquipment()
+    {
+        var equipment = Make(4, 20, "Provider");
+        var q = new Query { Items = { equipment } };
+        var profiles = new Profiles { Providers = { [200] = 20 } };
+        var commands = new FakeCommands();
+
+        var result = await Eq(q, profiles, 200, "provider", commands).DeleteEquipment(4);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Single(commands.Deleted);
+    }
+
+    [Fact]
+    public async Task MatchingNumericProfileId_WithDifferentType_IsForbidden()
+    {
+        var equipment = Make(4, 20, "Owner");
+        var q = new Query { Items = { equipment } };
+        var profiles = new Profiles { Providers = { [200] = 20 } };
+
+        var result = await Eq(q, profiles, 200, "provider").DeleteEquipment(4);
+
+        Assert.Equal(403, Assert.IsType<ObjectResult>(result).StatusCode);
     }
 
     [Fact]

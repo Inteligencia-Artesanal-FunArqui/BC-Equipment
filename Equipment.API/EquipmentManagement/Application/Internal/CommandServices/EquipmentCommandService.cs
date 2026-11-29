@@ -1,4 +1,4 @@
-using OsitoPolar.EquipmentService.Domain.Model.Aggregates;
+﻿using OsitoPolar.EquipmentService.Domain.Model.Aggregates;
 using OsitoPolar.EquipmentService.Domain.Model.Commands;
 using OsitoPolar.EquipmentService.Domain.Repositories;
 using OsitoPolar.EquipmentService.Domain.Services;
@@ -41,6 +41,29 @@ public class EquipmentCommandService(
             await unitOfWork.CompleteAsync();
         }
 
+        return equipment;
+    }
+
+    public async Task<Equipment?> Handle(UpdateEquipmentCommand command)
+    {
+        var equipment = await equipmentRepository.FindByIdAsync(command.EquipmentId);
+        if (equipment is null) return null;
+
+        if (string.IsNullOrWhiteSpace(command.SerialNumber))
+            throw new ArgumentException("Serial number is required.");
+        if (string.IsNullOrWhiteSpace(command.Code))
+            throw new ArgumentException("Equipment code is required.");
+
+        if (!string.Equals(equipment.SerialNumber, command.SerialNumber, StringComparison.Ordinal) &&
+            await equipmentRepository.ExistsBySerialNumberAsync(command.SerialNumber))
+            throw new InvalidOperationException($"Equipment with serial number {command.SerialNumber} already exists.");
+        if (!string.Equals(equipment.Code, command.Code, StringComparison.Ordinal) &&
+            await equipmentRepository.ExistsByCodeAsync(command.Code))
+            throw new InvalidOperationException($"Equipment with code {command.Code} already exists.");
+
+        equipment.Handle(command);
+        equipmentRepository.Update(equipment);
+        await unitOfWork.CompleteAsync();
         return equipment;
     }
 

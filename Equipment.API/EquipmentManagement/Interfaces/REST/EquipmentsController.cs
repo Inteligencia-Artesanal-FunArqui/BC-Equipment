@@ -100,6 +100,9 @@ public class EquipmentsController : ControllerBase
             new { message = "User must be an owner or provider to manage equipment." }), null, null);
     }
 
+    private static bool BelongsToProfile(int ownerId, string ownerType, int profileId, string userType) =>
+        ownerId == profileId && string.Equals(ownerType, userType, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Gets all equipments for the authenticated user (Owner or Provider).
     /// </summary>
@@ -255,7 +258,7 @@ public class EquipmentsController : ControllerBase
         OperationId = "UpdateEquipmentOperations")]
     [SwaggerResponse(StatusCodes.Status200OK, "Equipment operations updated", typeof(EquipmentResource))]
     [SwaggerResponse(StatusCodes.Status404NotFound, "Equipment not found")]
-    [SwaggerResponse(StatusCodes.Status403Forbidden, "Equipment does not belong to the authenticated owner")]
+    [SwaggerResponse(StatusCodes.Status403Forbidden, "Equipment does not belong to the authenticated owner or provider")]
     [SwaggerResponse(StatusCodes.Status400BadRequest, "Invalid operation parameters")]
     public async Task<ActionResult<EquipmentResource>> UpdateEquipmentOperations(
         int equipmentId,
@@ -264,8 +267,7 @@ public class EquipmentsController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        // Get authenticated owner
-        var (error, ownerId) = await GetAuthenticatedOwnerId();
+        var (error, profileId, userType) = await GetAuthenticatedUserProfile();
         if (error != null) return error;
 
         var equipment = await _equipmentQueryService.Handle(new GetEquipmentByIdQuery(equipmentId));
@@ -273,7 +275,7 @@ public class EquipmentsController : ControllerBase
             return NotFound($"Equipment with ID {equipmentId} not found");
 
         // Check ownership
-        if (equipment.OwnerId != ownerId!.Value)
+        if (!BelongsToProfile(equipment.OwnerId, equipment.OwnerType, profileId!.Value, userType!))
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "You don't have permission to modify this equipment" });
 
@@ -336,6 +338,7 @@ public class EquipmentsController : ControllerBase
         OperationId = "UpdateEquipment")]
     [SwaggerResponse(StatusCodes.Status200OK, "Equipment updated", typeof(EquipmentResource))]
     [SwaggerResponse(StatusCodes.Status404NotFound, "Equipment not found")]
+    [SwaggerResponse(StatusCodes.Status403Forbidden, "Equipment does not belong to the authenticated owner or provider")]
     [SwaggerResponse(StatusCodes.Status400BadRequest, "Invalid equipment data")]
     public async Task<ActionResult<EquipmentResource>> UpdateEquipment(
         int equipmentId, 
@@ -344,19 +347,34 @@ public class EquipmentsController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
+        var (error, profileId, userType) = await GetAuthenticatedUserProfile();
+        if (error != null) return error;
+
         var equipment = await _equipmentQueryService.Handle(new GetEquipmentByIdQuery(equipmentId));
         if (equipment == null)
             return NotFound($"Equipment with ID {equipmentId} not found");
 
-        // Use the operation parameters approach for consistency
-        var operationResource = new EquipmentOperationParametersResource
-        {
-            Temperature = resource.Temperature,
-            PowerState = resource.PowerState,
-            Location = resource.Location
-        };
+        if (!BelongsToProfile(equipment.OwnerId, equipment.OwnerType, profileId!.Value, userType!))
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { message = "You don't have permission to modify this equipment" });
 
-        return await UpdateEquipmentOperations(equipmentId, operationResource);
+        try
+        {
+            var command = UpdateEquipmentCommandFromResourceAssembler.ToCommandFromResource(equipmentId, resource);
+            var updatedEquipment = await _equipmentCommandService.Handle(command);
+            if (updatedEquipment == null)
+                return NotFound($"Equipment with ID {equipmentId} not found");
+
+            return Ok(EquipmentResourceFromEntityAssembler.ToResourceFromEntity(updatedEquipment));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
     }
 
     /// <summary>
@@ -371,12 +389,11 @@ public class EquipmentsController : ControllerBase
         OperationId = "DeleteEquipment")]
     [SwaggerResponse(StatusCodes.Status204NoContent, "Equipment deleted successfully")]
     [SwaggerResponse(StatusCodes.Status404NotFound, "Equipment not found")]
-    [SwaggerResponse(StatusCodes.Status403Forbidden, "Equipment does not belong to the authenticated owner")]
+    [SwaggerResponse(StatusCodes.Status403Forbidden, "Equipment does not belong to the authenticated owner or provider")]
     [SwaggerResponse(StatusCodes.Status400BadRequest, "Equipment cannot be deleted due to business rules")]
     public async Task<ActionResult> DeleteEquipment(int equipmentId)
     {
-        // Get authenticated owner
-        var (error, ownerId) = await GetAuthenticatedOwnerId();
+        var (error, profileId, userType) = await GetAuthenticatedUserProfile();
         if (error != null) return error;
 
         // Check if equipment exists and belongs to owner
@@ -385,7 +402,7 @@ public class EquipmentsController : ControllerBase
             return NotFound($"Equipment with ID {equipmentId} not found");
 
         // Check ownership
-        if (equipment.OwnerId != ownerId!.Value)
+        if (!BelongsToProfile(equipment.OwnerId, equipment.OwnerType, profileId!.Value, userType!))
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "You don't have permission to delete this equipment" });
 
